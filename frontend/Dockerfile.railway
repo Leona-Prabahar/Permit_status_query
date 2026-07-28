@@ -1,0 +1,30 @@
+# Frontend image for RAILWAY deployment.
+# Local Docker Compose keeps using ./Dockerfile (static nginx.conf) — this file is
+# only referenced by frontend/railway.json.
+#
+# Difference vs local: nginx is templated at start so it can listen on Railway's
+# injected $PORT and proxy /api to the backend over Railway's private network.
+
+# --- Build stage ---
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm install
+COPY . .
+RUN npm run build
+
+# --- Serve stage ---
+FROM nginx:1.27-alpine
+COPY --from=build /app/dist /usr/share/nginx/html
+
+# The nginx base-image entrypoint runs envsubst on files in /etc/nginx/templates/
+# and writes the result to /etc/nginx/conf.d/ before starting nginx.
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+
+# Defaults. Railway overrides PORT automatically; set BACKEND_INTERNAL_URL in the
+# Railway frontend service to http://backend.railway.internal:8000
+ENV PORT=8080
+ENV BACKEND_INTERNAL_URL=http://backend.railway.internal:8000
+
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]

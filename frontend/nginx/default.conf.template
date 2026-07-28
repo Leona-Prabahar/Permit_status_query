@@ -1,0 +1,30 @@
+# Templated at container start by the nginx image's envsubst step.
+# Only ${PORT} and ${BACKEND_INTERNAL_URL} are substituted (they are env vars);
+# nginx runtime variables like $host / $uri are left untouched.
+#
+# Local Docker Compose: defaults come from the Dockerfile (PORT=80,
+#   BACKEND_INTERNAL_URL=http://backend:8000).
+# Railway: PORT is injected by Railway; set
+#   BACKEND_INTERNAL_URL=http://backend.railway.internal:8000
+server {
+    listen ${PORT};
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Proxy API calls to the backend. The browser only ever talks to this origin;
+    # it never reaches the backend, MCP server, or MySQL directly.
+    location /api/ {
+        proxy_pass ${BACKEND_INTERNAL_URL}/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    # SPA fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
