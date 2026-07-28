@@ -1,0 +1,72 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: permit-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-permits}
+      # Consumed by the init script that provisions the read-only account.
+      DB_USER: ${DB_USER:-permit_reader}
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [permit-net]
+
+  mcp-server:
+    build: ./mcp-server
+    container_name: permit-mcp
+    restart: unless-stopped
+    environment:
+      MYSQL_HOST: db
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${DB_NAME:-permits}
+      # The MCP server ONLY ever uses this read-only account.
+      MYSQL_USER: ${DB_USER:-permit_reader}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8001"
+      MAX_ROWS: "200"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose: ["8001"]
+    networks: [permit-net]
+
+  backend:
+    build: ./backend
+    container_name: permit-backend
+    restart: unless-stopped
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5}
+      MCP_SERVER_URL: http://mcp-server:8001/mcp
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    depends_on:
+      - mcp-server
+    ports:
+      - "8000:8000"
+    networks: [permit-net]
+
+  frontend:
+    build: ./frontend
+    container_name: permit-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+    networks: [permit-net]
+
+volumes:
+  db_data:
+
+networks:
+  permit-net:
+    driver: bridge
